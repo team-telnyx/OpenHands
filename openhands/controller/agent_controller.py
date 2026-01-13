@@ -1,3 +1,11 @@
+# IMPORTANT: LEGACY V0 CODE
+# This file is part of the legacy (V0) implementation of OpenHands and will be removed soon as we complete the migration to V1.
+# OpenHands V1 uses the Software Agent SDK for the agentic core and runs a new application server. Please refer to:
+#   - V1 agentic core (SDK): https://github.com/OpenHands/software-agent-sdk
+#   - V1 application server (in this repo): openhands/app_server/
+# Unless you are working on deprecation, please avoid extending this legacy file and consult the V1 codepaths above.
+# Tag: Legacy-V0
+# V1 replacement for this module lives in the Software Agent SDK.
 from __future__ import annotations
 
 import asyncio
@@ -42,10 +50,6 @@ from openhands.core.exceptions import (
 from openhands.core.logger import LOG_ALL_EVENTS
 from openhands.core.logger import openhands_logger as logger
 from openhands.core.schema import AgentState
-from openhands.utils.posthog_tracker import (
-    track_agent_task_completed,
-    track_credit_limit_reached,
-)
 from openhands.events import (
     EventSource,
     EventStream,
@@ -713,20 +717,6 @@ class AgentController:
             EventSource.ENVIRONMENT,
         )
 
-        # Track agent task completion in PostHog
-        if new_state == AgentState.FINISHED:
-            try:
-                # Get app_mode from environment, default to 'oss'
-                app_mode = os.environ.get('APP_MODE', 'oss')
-                track_agent_task_completed(
-                    conversation_id=self.id,
-                    user_id=self.user_id,
-                    app_mode=app_mode,
-                )
-            except Exception as e:
-                # Don't let tracking errors interrupt the agent
-                self.log('warning', f'Failed to track agent completion: {e}')
-
         # Save state whenever agent state changes to ensure we don't lose state
         # in case of crashes or unexpected circumstances
         self.save_state()
@@ -905,18 +895,6 @@ class AgentController:
             self.state_tracker.run_control_flags()
         except Exception as e:
             logger.warning('Control flag limits hit')
-            # Track credit limit reached if it's a budget exception
-            if 'budget' in str(e).lower() and self.state.budget_flag:
-                try:
-                    track_credit_limit_reached(
-                        conversation_id=self.id,
-                        user_id=self.user_id,
-                        current_budget=self.state.budget_flag.current_value,
-                        max_budget=self.state.budget_flag.max_value,
-                    )
-                except Exception as track_error:
-                    # Don't let tracking errors interrupt the agent
-                    self.log('warning', f'Failed to track credit limit: {track_error}')
             await self._react_to_exception(e)
             return
 
@@ -974,6 +952,23 @@ class AgentController:
                         return
                     else:
                         raise LLMContextWindowExceedError()
+                # Check if this is a tool call validation error that should be recoverable
+                elif (
+                    isinstance(e, BadRequestError)
+                    and 'tool call validation failed' in error_str
+                    and (
+                        'missing properties' in error_str
+                        or 'missing required' in error_str
+                    )
+                ):
+                    # Handle tool call validation errors from Groq as recoverable errors
+                    self.event_stream.add_event(
+                        ErrorObservation(
+                            content=f'Tool call validation failed: {str(e)}. Please check the tool parameters and try again.',
+                        ),
+                        EventSource.AGENT,
+                    )
+                    return
                 else:
                     raise e
 
