@@ -90,4 +90,4 @@ export const VERIFIED_OPENHANDS_MODELS = [
 ];
 
 // Default model for OpenHands provider
-export const DEFAULT_OPENHANDS_MODEL = "openhands/claude-sonnet-4-20250514";
+export const DEFAULT_OPENHANDS_MODEL = "openhands/claude-sonnet-4-5-20250929";
